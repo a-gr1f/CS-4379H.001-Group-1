@@ -12,7 +12,7 @@ CS 4379H Cryptography, Fall 2026
 
 **Paper:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit (2nd paper on recommended list)
 
-**AI assistant(s) used (name and version, e.g., "ChatGPT (GPT-5), Claude (Sonnet 5)"):** Qwen3.7-Plus Deep Think, Copilot Deep Think, GPT-5.6 Sol Deep Think, Deepseek Deep Think.
+**AI assistant(s) used (name and version, e.g., "ChatGPT (GPT-5), Claude (Sonnet 5)"):** Qwen3.7-Plus Deep Think, Copilot Deep Think, GPT-5.6 Sol Deep Think, Deepseek Deep Think, Claude (Opus 5.5) via Claude Code.
 
 ## How to use this log
 
@@ -45,7 +45,7 @@ One log per team, kept in the root of your GitHub repository and updated as you 
 | 6 | 10/04 | Student Researcher | Secure Boot Simulator Using SLH-DSA | OK | yes | For this reason, this software project is both useful and feasible, by simply using the core use case illustrated in the paper with open-source SLH-DSA implementations without the required hardware. | Adiyat Abubakirov|
 | 7 | 10/04 | Student Researcher | Comparing SLH-DSA Parameter Sets | OK | yes | All 12 parameter sets' performance, key sizes, and signature sizes are all explicitly compared in the paper with a detailed quantitative analysis and tables, making a software dashboard more of a data visualization than a total new dataset. | Adiyat Abubakirov |
 | 8 |10/7 |Image |images for quantum correspondent presentation | OK |Yes (verified) | visual conformation related to the prompt | Justin |
-| 9 | | | | | | | |
+| 9 | 11/27 | Reproducibility Checker | Claude (Opus 5.5) implemented TODOs 1–3 in `Code/slh_dsa_prf_simulator.py`: (1) Threshold Implementation — `split_secret_to_shares` (d−1 random masks, last share = secret ⊕ masks), `recombine_shares`, `refresh_shares`; (2) PRF message formatting — `format_prf_message_shake` = PK.seed ‖ ADRS ‖ SK.seed (2n+32 bytes) and `prf_shake` = SHAKE256(msg, 8n); (3) leakage models — CPU (HW per 32-bit word), SLotH (single-cycle Hamming distance of the KECC_SKSD load), TI (HW per word of each share), with optional Gaussian noise. Also claimed that SLotH single-cycle loading alone still shows first-order leakage in a fixed-vs-random test and only TI removes it. | OK |Yes (Verified) |smoke test using pytest and comparison to paper trace | Justin Williams |
 | 10 | | | | | | | |
 
 ## End-of-semester summary (fill in before the final demo)
