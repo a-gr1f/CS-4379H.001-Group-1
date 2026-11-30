@@ -23,6 +23,11 @@ Power is modeled as the Hamming weight (number of 1 bits) of the data handled, p
 `Code/slh_dsa_prf_simulator.py`: PRF message formatting, Threshold Implementation (split / recombine / refresh shares), CPU vs SLotH vs TI leakage models, and the Winternitz chain.
 <br/>`Code/slh_dsa_security_suite.py`: toy SLH-DSA with a fault-injection fuzzer (paper Sec. 6.5).
 
+For simplicity in demonstration:
+  - smaller numbers for security inputs are used
+    - for example hash-output-byte-length n = 16 rather than standard 32 bytes
+    - for example hashlib.shake_256 truncated to n bytes is used in place of more secure SHAKE256 or SHA2-256/512 hash functions
+
 Run from the repository root (requires Python 3 and `numpy`):
 ```
 python Code/slh_dsa_prf_simulator.py
