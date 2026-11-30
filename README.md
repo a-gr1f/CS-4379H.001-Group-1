@@ -1,5 +1,10 @@
 # CS-4379H.001-Group-1
 
+## Contributors
+Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
+<br>Justin Williams&#9;&#9;| SeidaSecurity
+<br>Adiyat Abubakirov&#9;| adiyat-abubakirov
+
 ## Paper
 **Title:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit
 <br/>**Author:** Markku-Juhani O. Saarinen | SoC Hub Research Centre, Tampere University, Finland
@@ -33,11 +38,6 @@ Run from the repository root (requires Python 3 and `numpy`):
 python Code/slh_dsa_prf_simulator.py
 ```
 
-## Contributors
-Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
-<br>Justin Williams&#9;&#9;| SeidaSecurity
-<br>Adiyat Abubakirov&#9;| adiyat-abubakirov
-
 ## Repository Setup
 The original paper and a link to it's git hub can be found in the `Papers\3` folder
 Project setup files such as the [project proposal](#project_proposal) and [quanta correspondent](#quanta) can be found in `Finished Assignments`
@@ -45,7 +45,7 @@ Our added functionality (code) is found in the `Code` file.
 
 <a id="project_proposal"></a>
 ## Project Proposal
-Our detailed project proposal can be found in `./Finished_Assignments`
+Our detailed project proposal can be found in `./Finished_Assignments/Project Proposal/`
 
 `Reviewer` &#9;Task 1 (10 points) Write your own high-level overview (like a summary) of the key contributions of the paper that your team has picked (7 pts), then complete the AI Review Disagreement Table below against your review of your paper (3 pts). Write your review before reading the AI review.
 
@@ -55,7 +55,7 @@ Our detailed project proposal can be found in `./Finished_Assignments`
 
 <a id="quanta"></a>
 ## Quanta Correspondent
-Our presentation and notes can be found in `./Finished_Assignments`, including our required graphic `file_name.png`.
+Our presentation and notes can be found in `./Finished_Assignments/Quanta Correspondent/`, including our required graphic `file_name.png`.
 
 
 ## APPENDIX | AI Audit
