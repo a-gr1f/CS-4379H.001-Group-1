@@ -34,7 +34,7 @@ Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
 <br>Adiyat Abubakirov&#9;| adiyat-abubakirov
 
 ## Project Proposal
-Our detailed project proposal can be found in `Finished_Assignments`
+Our detailed project proposal can be found in `./Finished_Assignments`
 
 `Reviewer` &#9;Task 1 (10 points) Write your own high-level overview (like a summary) of the key contributions of the paper that your team has picked (7 pts), then complete the AI Review Disagreement Table below against your review of your paper (3 pts). Write your review before reading the AI review.
 
@@ -43,7 +43,7 @@ Our detailed project proposal can be found in `Finished_Assignments`
 `Reproducibility Checker` &#9;Task 3: (5 points) As part of the final presentation, you will be required to demonstrate software for one idea presented in the paper or a new idea that you may have based on what you learned from the paper? For the project proposal phase, describe which idea you will be picking and how you plan on approaching this task? Name the AI coding assistant your team will use and describe how you will verify its output. Create your team’s AI_AUDIT (template provided) in your GitHub repository.
 
 ## Quanta Correspondent
-Our presentation and notes can be found in `./Quanta Correspondent`, including our required graphic `file_name.png`.
+Our presentation and notes can be found in `./Finished_Assignments`, including our required graphic `file_name.png`.
 
 
 ## APPENDIX | AI Audit
