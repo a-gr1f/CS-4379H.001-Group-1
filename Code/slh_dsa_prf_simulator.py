@@ -173,25 +173,45 @@ def simulate_ti_prf_leakage(shares: list, word_bytes: int = 4,
 # =========================================================================
 # TODO 4: Winternitz Chain Iteration (The "Autonomous Silicon" Logic)
 # =========================================================================
-def winternitz_chain_F(PK_seed: bytes, ADRS: bytes, X_0: bytes, iterations: int, n: int) -> bytes:
+def set_hash_address(ADRS: bytes, j: int) -> bytes:
+    """
+    Returns a copy of the 32-byte ADRS with its hash address set to j.
+    FIPS 205 ADRS layout (SHAKE): layer(4) | tree(12) | type(4) | keypair(4) |
+    chain(4) | hash(4), so the hash address is the last 4 bytes, big-endian.
+    """
+    return ADRS[:28] + j.to_bytes(4, 'big')
+
+
+def winternitz_chain_F(PK_seed: bytes, ADRS: bytes, X_0: bytes, iterations: int, n: int,
+                       start: int = 0) -> bytes:
     """
     Computes the Winternitz chain: X_j = F(PK.seed, ADRS, X_{j-1})
     Ties to: Lecture 6 (Stream Ciphers, iterative state updates / LFSR chaining).
-    
-    In software, the CPU must manage this loop. In SLotH, the hardware state machine 
+
+    In software, the CPU must manage this loop. In SLotH, the hardware state machine
     autonomously feeds the output back into the input.
-    
-    TODO: Implement the loop. In each iteration, the new X is the PRF of the previous X.
-          Note: For SHAKE, F uses SK.seed as the input message, and PK.seed/ADRS as context.
-          (Assume SK_seed for the F function is the X_{j-1} from the previous step).
+
+    Follows FIPS 205 Algorithm 5, chain(X, i, s, PK.seed, ADRS):
+        for j = i .. i+s-1:
+            ADRS.setHashAddress(j)
+            X = F(PK.seed, ADRS, X)  = SHAKE256(PK.seed || ADRS || X, 8n)
+    The hash address must change every step. Otherwise every link in the chain
+    uses the same hash function, which weakens the security proof.
+
+    'start' is the step the chain begins at. Signing runs from 0 for 'digit' steps;
+    verification continues from 'digit' for (w-1-digit) steps. So
+    chain(X, 0, a+b) == chain(chain(X, 0, a), start=a, b), which is how a verifier
+    reaches the public key from a signature value.
     """
+    if len(PK_seed) != n or len(X_0) != n:
+        raise ValueError(f"PK.seed and X_0 must be n = {n} bytes.")
+    if len(ADRS) != 32:
+        raise ValueError(f"ADRS must be 32 bytes (got {len(ADRS)}).")
+
     X_current = X_0
-    # --- YOUR CODE HERE ---
-    # for i in range(iterations):
-    #     # Format message: PK.seed || ADRS || X_current
-    #     # Hash with SHAKE256 and truncate to n bytes
-    #     # X_current = result
-    # ----------------------
+    for j in range(start, start + iterations):
+        adrs_j = set_hash_address(ADRS, j)
+        X_current = hashlib.shake_256(PK_seed + adrs_j + X_current).digest(n)
     return X_current
 
 
@@ -228,6 +248,17 @@ if __name__ == "__main__":
     print(f"CPU Trace (Multi-cycle leakage points): {cpu_trace}")
     print(f"SLotH Trace (Single-cycle leakage point): {hw_trace}")
     print(f"TI Trace (per-share points, key never unmasked): {ti_trace}\n")
+
+    print("--- Testing TODO 4: Winternitz Chain Iteration ---")
+    w = 16                      # Winternitz parameter for SLH-DSA (chains have w-1 = 15 steps)
+    X0 = prf_shake(PK_seed, ADRS, SK_seed)   # chain start = WOTS secret value from the PRF
+    digit = 6                   # example message digit
+    sig_val = winternitz_chain_F(PK_seed, ADRS, X0, digit, n)                    # signer
+    pk_end = winternitz_chain_F(PK_seed, ADRS, X0, w - 1, n)                     # key generation
+    verifier_end = winternitz_chain_F(PK_seed, ADRS, sig_val, w - 1 - digit, n, start=digit)
+    print(f"0 iterations returns X_0? {winternitz_chain_F(PK_seed, ADRS, X0, 0, n) == X0}")
+    print(f"Verifier completes chain from signature to public key? {verifier_end == pk_end}")
+    print(f"Hash calls for one full chain: {w - 1} (SLotH runs these with no CPU involvement)\n")
 
     # Quick first-order check: mean of each point for a fixed key vs. random keys.
     # (Full Welch's t-test / TVLA is Phase 3; this is just a sanity check.)
