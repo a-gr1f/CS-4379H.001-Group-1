@@ -33,10 +33,11 @@ For simplicity in demonstration, we did not by default implement the complete si
 <br/>`Code/slh_fault_fuzzer.py`: toy SLH-DSA with a fault-injection fuzzer (paper Sec. 6.5).
 
 
-Run from the repository root (requires Python 3 and `numpy`): //this is no longer a file that exists, update to new file name.
+Run from the repository root (requires Python 3 and `numpy`):
 ```
-python Code/slh_dsa_prf_simulator.py
+python3 slh_dsa_security_suite.py demo
 ```
+More detailed running instructions (i.e. for custom input values) can be found in the code file.
 
 ## Repository Setup
 The original paper and a link to it's git hub can be found in the `Papers` folder
