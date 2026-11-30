@@ -33,6 +33,12 @@ Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
 <br>Justin Williams&#9;&#9;| SeidaSecurity
 <br>Adiyat Abubakirov&#9;| adiyat-abubakirov
 
+## Repository Setup
+The original paper and a link to it's git hub can be found in the `Papers\3` folder
+Project setup files such as the [project proposal](#project_proposal) and [quanta correspondent](#quanta) can be found in `Finished Assignments`
+Our added functionality (code) is found in the `Code` file. 
+
+<a id="project_proposal"></a>
 ## Project Proposal
 Our detailed project proposal can be found in `./Finished_Assignments`
 
@@ -42,6 +48,7 @@ Our detailed project proposal can be found in `./Finished_Assignments`
 
 `Reproducibility Checker` &#9;Task 3: (5 points) As part of the final presentation, you will be required to demonstrate software for one idea presented in the paper or a new idea that you may have based on what you learned from the paper? For the project proposal phase, describe which idea you will be picking and how you plan on approaching this task? Name the AI coding assistant your team will use and describe how you will verify its output. Create your team’s AI_AUDIT (template provided) in your GitHub repository.
 
+<a id="quanta"></a>
 ## Quanta Correspondent
 Our presentation and notes can be found in `./Finished_Assignments`, including our required graphic `file_name.png`.
 
