@@ -8,16 +8,47 @@ Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
 <br>Justin Williams&#9;&#9;| SeidaSecurity
 <br>Adiyat Abubakirov&#9;| adiyat-abubakirov
 
-## Commit and Formatting Guidelines
-`text` files and changes (e.g. .pdf and .txt and .md) such as README can be committed directly to `main`
-<br/>`images` and other non-code files used in **text** files (e.g. that are not accessed by code files) can be committed directly to `main`
-<br/>`code` changes **must** be committed in a `development branch` that is **specific** to that code's/commit's purpose/function
+## Repository Setup
+The original paper and a link to it's git hub can be found in the `Papers\3` folder
+Project setup files such as the [project proposal](#project_proposal) can be found in `Finished Assignments`
+Our added functionality (code) is found in the `Code` file. 
 
-<br/>`development branch` once **fully functional** on-top of the most recent version of `main` can be ELEPHANT: commit style preference TBDiscussed
+## How to run this code
 
+## Brief Code Explanation
+Our code is extensively commented with detailed explanations of it's purpose and functionality (thank you Adiyat). For more details, please examine the code files.
+
+`slh_fault_fuzzer.py` | SLH-DSA FAULT INJECTION FUZZER & FORGERY DEMONSTRATION
+
+`slh_dsa_security_suite.py` | SLH-DSA FAULT INJECTION FUZZER & FORGERY DEMONSTRATION
+<br/>This file creates a toy version of the SLH-DSA stack (FORS (Forest of Random Subsets) + WOTS (Winternitz One-Time Signature)+ + XMSS (eXtended Merkle Signature Scheme)) with:
+1. A cryptographic core implementing the hash functions and tree structures.
+  - smaller numbers for security inputs are used for simplicity in demonstration, for example hash-output-byte-length n = 16 rather than standard 32 bytes
+  
+  - Winternitz chain, signature length, and trees are defined and/or computed in accordance with standard
+  - hashlib.shake_256 truncated to n bytes is used in place of more secure SHAKE256 or SHA2-256/512 hash functions for simplicity in demonstration
+  - secret keys (public) is deterministically generated from master secret key (private) in accordance with standard
+  - message is modified by a randomiser to prevent replay in accordance with standard
+  - Message Digest Hash is created from randomiser, public key, and message in accordance with standard
+      - MDH is digitised (binary → decimal) and then split into k indicies to select leaves from FORS tree and one index for selecting WOTS key pair (from XMSS leaf)
+
+
+2. A fault injection engine that simulates hardware glitches (voltage/clock).
+  - 
+
+3. An attacker module that harvests leaked secret material from faulted signatures.
+
+
+4. A forgery engine that creates existential forgeries using the leaked material.
+
+
+5. Countermeasure benchmarks (redundancy, shuffling) to show mitigation strategies.
+
+- 
+
+
+<a id="project_proposal"></a>
 ## Project Proposal
-Our detailed project proposal can be found in `./Project Proposal/`
-
 `Reviewer` &#9;Task 1 (10 points) Write your own high-level overview (like a summary) of the key contributions of the paper that your team has picked (7 pts), then complete the AI Review Disagreement Table below against your review of your paper (3 pts). Write your review before reading the AI review.
 
 `Student Researcher` &#9;Task 2 (5 points) Describe which specific topic from the paper you are investigating in further detail over the next two months and why you picked that topic? Describe how it ties to the topics that we have covered in the class? Which application areas can the idea that you have chosen to be applied to? Complete the AI Idea Appendix below and state whether your chosen topic came from your team or from the AI.
@@ -30,3 +61,9 @@ Our presentation and notes can be found in `./Quanta Correspondent`, including o
 
 ## APPENDIX | AI Audit
 See file `AI_AUDIT_Fall2026.md` for our detailed AI audit; an AI assistant provided three follow-up project ideas based on our chosen paper, we then labeled and justify each (feasible/already published/technically flawed/etc).
+
+## Additional Citations
+[1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault attack against the SPHINCS framework," in Post-Quantum Cryptography (PQCrypto 2018), ser. Lecture Notes in Computer Science, vol. 10786. Cham, Switzerland: Springer, 2018, pp. 165–184.
+[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES), vol. 2023, no. 2, pp. 80–114, 2023.
+[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," Cryptology ePrint Archive, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
+
