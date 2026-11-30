@@ -39,7 +39,7 @@ python Code/slh_dsa_prf_simulator.py
 ```
 
 ## Repository Setup
-The original paper and a link to it's git hub can be found in the `Papers\3` folder
+The original paper and a link to it's git hub can be found in the `Papers` folder
 Project setup files such as the [project proposal](#project_proposal) and [quanta correspondent](#quanta) can be found in `Finished Assignments`
 Our added functionality (code) is found in the `Code` file. 
 
