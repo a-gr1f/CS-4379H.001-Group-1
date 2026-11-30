@@ -56,7 +56,7 @@ Our presentation and notes can be found in `./Quanta Correspondent`, including o
 ## APPENDIX | AI Audit
 See file `AI_AUDIT_Fall2026.md` for our detailed AI audit; an AI assistant provided three follow-up project ideas based on our chosen paper, we then labeled and justify each (feasible/already published/technically flawed/etc).
 
-## Reference
-M.-J. O. Saarinen, "Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit," *IACR Cryptology ePrint Archive*, Paper 2024/367, 2024. https://eprint.iacr.org/2024/367
-<br/>Source code: https://github.com/slh-dsa/sloth
-<br/>Standard: NIST, *FIPS 205: Stateless Hash-Based Digital Signature Standard*, 2024.
+# Works Cited Section
+[1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault attack against the SPHINCS framework," in Post-Quantum Cryptography (PQCrypto 2018), ser. Lecture Notes in Computer Science, vol. 10786. Cham, Switzerland: Springer, 2018, pp. 165–184.
+[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES), vol. 2023, no. 2, pp. 80–114, 2023.
+[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," Cryptology ePrint Archive, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
