@@ -29,11 +29,11 @@ For simplicity in demonstration, we did not by default implement the complete si
     - for example: hashlib.shake_256 truncated to n bytes is used in place of more secure SHAKE256 or SHA2-256/512 hash functions
 
 ## Code
-`Code/slh_dsa_prf_simulator.py`: PRF message formatting, Threshold Implementation (split / recombine / refresh shares), CPU vs SLotH vs TI leakage models, and the Winternitz chain.
-<br/>`Code/slh_dsa_security_suite.py`: toy SLH-DSA with a fault-injection fuzzer (paper Sec. 6.5).
+`Code/slh_dsa_security_suite.py`: PRF message formatting, Threshold Implementation (split / recombine / refresh shares), CPU vs SLotH vs TI leakage models, and the Winternitz chain.
+<br/>`Code/slh_fault_fuzzer.py`: toy SLH-DSA with a fault-injection fuzzer (paper Sec. 6.5).
 
 
-Run from the repository root (requires Python 3 and `numpy`):
+Run from the repository root (requires Python 3 and `numpy`): //this is no longer a file that exists, update to new file name.
 ```
 python Code/slh_dsa_prf_simulator.py
 ```
