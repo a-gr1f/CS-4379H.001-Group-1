@@ -1,7 +1,32 @@
 # CS-4379H.001-Group-1
 
-**Paper Title:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit 
-by Markku-Juhani O. Saarinen | SoC Hub Research Centre, Tampere University, Finland
+## Paper
+**Title:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit
+<br/>**Author:** Markku-Juhani O. Saarinen | SoC Hub Research Centre, Tampere University, Finland
+<br/>**Paper repository (SLotH):** https://github.com/slh-dsa/sloth
+<br/>A copy of the paper is in `./Paper/2024-367.pdf`; full reference at the [bottom of this page](#reference).
+
+## Our Focus: SK.seed Side-Channel Leakage in SLH-DSA
+SLH-DSA (FIPS 205) is a post-quantum signature scheme built entirely from hash functions. The paper shows that while the math is secure, a normal CPU implementation leaks the master secret `SK.seed` through power consumption, because `SK.seed` goes through the PRF thousands of times per signature (paper Sec. 6.1, Fig. 6). The paper's fix is hardware: load the key in a single cycle, and protect the Keccak core with a 3-share Threshold Implementation (TI), confirmed with a 100,000-trace TVLA (Sec. 6.2).
+
+We don't have the FPGA board and oscilloscope, so we **simulate** this leakage in Python and compare three designs:
+
+| Mode | How the key is handled | Leakage |
+|------|------------------------|---------|
+| CPU | Loaded 4 bytes at a time: 4 power readings per PRF call | Leaks a lot (attackable piece by piece) |
+| SLotH | Loaded all at once: 1 power reading | Leaks less, but still leaks |
+| TI (masked) | Split into 3 random shares, `K = K_A ⊕ K_B ⊕ K_C`, key never handled directly | No first-order leakage |
+
+Power is modeled as the Hamming weight (number of 1 bits) of the data handled, plus Gaussian noise.
+
+## Code
+`Code/slh_dsa_prf_simulator.py`: PRF message formatting, Threshold Implementation (split / recombine / refresh shares), CPU vs SLotH vs TI leakage models, and the Winternitz chain.
+<br/>`Code/slh_dsa_security_suite.py`: toy SLH-DSA with a fault-injection fuzzer (paper Sec. 6.5).
+
+Run from the repository root (requires Python 3 and `numpy`):
+```
+python Code/slh_dsa_prf_simulator.py
+```
 
 ## Contributors
 Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
@@ -16,7 +41,7 @@ Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
 <br/>`development branch` once **fully functional** on-top of the most recent version of `main` can be ELEPHANT: commit style preference TBDiscussed
 
 ## Project Proposal
-Our detailed project proposal can be found in `./Project Proposal/`
+Our detailed project proposal can be found in `./Project_Proposal/`
 
 `Reviewer` &#9;Task 1 (10 points) Write your own high-level overview (like a summary) of the key contributions of the paper that your team has picked (7 pts), then complete the AI Review Disagreement Table below against your review of your paper (3 pts). Write your review before reading the AI review.
 
@@ -30,3 +55,8 @@ Our presentation and notes can be found in `./Quanta Correspondent`, including o
 
 ## APPENDIX | AI Audit
 See file `AI_AUDIT_Fall2026.md` for our detailed AI audit; an AI assistant provided three follow-up project ideas based on our chosen paper, we then labeled and justify each (feasible/already published/technically flawed/etc).
+
+## Reference
+M.-J. O. Saarinen, "Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit," *IACR Cryptology ePrint Archive*, Paper 2024/367, 2024. https://eprint.iacr.org/2024/367
+<br/>Source code: https://github.com/slh-dsa/sloth
+<br/>Standard: NIST, *FIPS 205: Stateless Hash-Based Digital Signature Standard*, 2024.
