@@ -139,5 +139,5 @@ _Result:_ Runs SCA and FIA modules, saving all JSON outputs to the Results/ dire
 # Works Cited Section
 
 [1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault attack against the SPHINCS framework," in _Post-Quantum Cryptography (PQCrypto 2018)_, ser. Lecture Notes in Computer Science, vol. 10786. Cham, Switzerland: Springer, 2018, pp. 165–184. [Online]. Available: https://eprint.iacr.org/2018/102.pdf
-[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," _IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES)_, vol. 2023, no. 2, pp. 80–114, 2023. [Online]. Available: https://tches.iacr.org/index.php/TCHES/article/download/10278/9726/9149
-[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," _Cryptology ePrint Archive_, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
+<br/>[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," _IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES)_, vol. 2023, no. 2, pp. 80–114, 2023. [Online]. Available: https://tches.iacr.org/index.php/TCHES/article/download/10278/9726/9149
+<br/>[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," _Cryptology ePrint Archive_, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
