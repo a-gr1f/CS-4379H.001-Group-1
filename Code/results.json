@@ -1,0 +1,64 @@
+{
+  "fuzz": {
+    "trials": 300,
+    "counts": {
+      "rejected": 300
+    },
+    "fault_points": {
+      "fors.path": 80,
+      "wots.skip": 1560,
+      "wots.digit": 224,
+      "wots.secret": 216,
+      "wots.chain": 1427,
+      "fors.leaf": 31,
+      "fors.index": 16,
+      "msg.digest": 2,
+      "ht.pk_fors": 10,
+      "msg.R": 5,
+      "ht.path": 10,
+      "ht.idx": 9
+    },
+    "models": {
+      "bitflip": 1781,
+      "skip_iter": 1560,
+      "index_shift": 249
+    },
+    "seconds": 0.88,
+    "examples": []
+  },
+  "attack": {
+    "forged_message": "FORGED-\u0000\u0000\u0000\u000b",
+    "verifies": true,
+    "faulted_signings": 240
+  },
+  "defense": {
+    "none": {
+      "detected": 0,
+      "missed": 150,
+      "time": 0.277,
+      "overhead": "1.00x",
+      "detection_rate": "0.0%"
+    },
+    "verify_after_sign": {
+      "detected": 114,
+      "missed": 36,
+      "time": 0.43,
+      "overhead": "1.55x",
+      "detection_rate": "76.0%"
+    },
+    "redundant_x2": {
+      "detected": 137,
+      "missed": 13,
+      "time": 0.551,
+      "overhead": "1.99x",
+      "detection_rate": "91.3%"
+    },
+    "redundant_x3_shuffled": {
+      "detected": 150,
+      "missed": 0,
+      "time": 0.83,
+      "overhead": "3.00x",
+      "detection_rate": "100.0%"
+    }
+  }
+}
