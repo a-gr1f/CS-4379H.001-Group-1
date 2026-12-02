@@ -10,21 +10,38 @@ Paper  : Saarinen, "Accelerating SLH-DSA by Two Orders of Magnitude with a
 REQUIREMENTS: pip install numpy scipy
 
 PURPOSE
-    Unified logical fault simulator for FIPS-205 (SLH-DSA). Combines SCA TVLA
-    (using Welch's t-test via SciPy) and FIA fuzzer/forgery engine.
+    The following is an overview of the logical fault simulator for 
+    the FIPS-205 SLH-DSA standard. It combines a Side-Channel Analysis (SCA) 
+    TVLA simulator with a Fault Injection Attack (FIA) fuzzer and forgery engine.
+    
+    It reproduces the findings of the SLotH paper [3] regarding hardware 
+    isolation, and the fault-injection vulnerabilities detailed by 
+    Castelnovi et al. [1] and Genêt [2].
 
-RUN
-    python3 slh_dsa_ultimate_suite.py --help
-    python3 slh_dsa_ultimate_suite.py sca --traces 1000
-    python3 slh_dsa_ultimate_suite.py fia demo
-    python3 slh_dsa_ultimate_suite.py all --json final_data.json
+COURSE LECTURE CONNECTIONS
+    - Week 2/4 (Math Foundations / Modular Ops): Hamming Weight leakage model, 
+      base-w digit extraction for Winternitz chains, GF(2) XOR for TI masking.
+    - Week 5 (Hash Functions): SHAKE256 instantiation, domain separation (ADRS).
+    - Week 10 (Digital Signatures): WOTS+, FORS, XMSS architecture, EUF-CMA.
+    - Week 11 (Post-Quantum Cryptography): The motivation for hash-based signatures.
+
+REFERENCES (IEEE in-text)
+    [1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault 
+        attack against the SPHINCS framework," PQCrypto 2018.
+    [2] A. Genêt, "On protecting SPHINCS+ against fault attacks," TCHES, 2023.
+    [3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude 
+        with a single hash unit," Cryptology ePrint Archive, Paper 2024/367, 2024.
 ================================================================================
 """
+
+# Standard library imports for cryptography, math, and data handling
 from __future__ import annotations
 import argparse, hashlib, json, math, os, random, time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
+
+# NumPy and SciPy for robust statistical analysis (TVLA Welch's t-test)
 import numpy as np
 from scipy import stats
 
@@ -32,11 +49,19 @@ from scipy import stats
 # 1. DIRECTORY & JSON EXPORT UTILITIES
 # =========================================================================
 def ensure_results_dir() -> str:
+    """
+    'Results' folder in the working directory if one isn't already present. 
+    This setup probably serves to keep the workspace tidy by separating the outputs from the code.
+    """
     dir_name = "Results"
     os.makedirs(dir_name, exist_ok=True)
     return os.path.abspath(dir_name)
 
 def save_json_to_results(data: dict, filename_prefix: str) -> str:
+    """
+    In order to have reproducible data logging, a dictionary is saved 
+    to a JSON file (within the Results/ directory) with a timestamped filename.
+    """
     results_dir = ensure_results_dir()
     timestamp_str = time.strftime("%Y%m%d_%H%M%S")
     filename = f"{filename_prefix}_{timestamp_str}.json"
@@ -46,12 +71,27 @@ def save_json_to_results(data: dict, filename_prefix: str) -> str:
     return filepath
 
 # =========================================================================
-# 2. SCA / TVLA SIMULATION ENGINE (NumPy/SciPy) - BUG FIXED
+# 2. SCA / TVLA SIMULATION ENGINE (NumPy/SciPy)
 # =========================================================================
 def hamming_weight(x: int) -> int:
+    """
+    Additionally, the system calculates the Hamming Weight, which refers to the 
+    number of 1s in the binary representation. This exercise relates back to the 
+    concepts covered in week 2 and 4 (Math Foundations) where it is noted that hardware 
+    dynamic power closely correlates to the Hamming Weight of the data bus.
+
+    """
     return bin(x).count('1')
 
 def simulate_cpu_leakage(SK_seed: bytes) -> List[int]:
+    """
+    CPU Mode Leakage Model.
+    A typical 32-bit RISC-V CPU computing on the 256-bit SK.seed one word at a 
+    time (in this case 4 bytes), as simulated here. This method results in 
+    the creation of eight distinct leakage points, thereby illustrating how 
+    sequential processing may leak state, as discussed in Week 2/4.
+
+    """
     trace = []
     for i in range(0, len(SK_seed), 4):
         chunk = int.from_bytes(SK_seed[i:i+4], 'big')
@@ -59,17 +99,48 @@ def simulate_cpu_leakage(SK_seed: bytes) -> List[int]:
     return trace
 
 def simulate_sloth_hardware_leakage(SK_seed: bytes) -> List[int]:
+    """
+    SLotH Hardware Mode Leakage Model [3, Sec. 6.4].
+    For the SLotH accelerator it simulates loading the full 256-bit 
+    SK.seed into one "wide" KECC_SKSD register in one (single) cycle in 
+    Results/, thereby presumably shrinking the leakage window down to one single point.
+    """
     total_hw = sum(hamming_weight(b) for b in SK_seed)
     return [total_hw]
 
 def simulate_ti_masked_leakage(shares: List[bytes]) -> List[int]:
+    """
+    Threshold Implementation (TI) Masked Mode Leakage Model.
+    The system further simulates the processing of three independent 
+    Boolean shares over GF(2). This is relevant to Week 2/4 (Abstract Algebra) 
+    as the randomness of each share implies that its individual Hamming Weight 
+    reveals no information about the underlying secret.
+    """
     trace = []
     for share in shares:
         trace.append(sum(hamming_weight(b) for b in share))
     return trace
 
-# FIXED: Generate a NEW random key for every trace to properly model variance
+def generate_power_traces_fixed(leakage_model_func, key: bytes, num_traces: int, noise_std: float = 2.0) -> np.ndarray:
+    """
+    Generating a matrix of power traces for a FIXED secret key, 
+    adding some Gaussian noise to the leakage, 
+    to represent oscilloscope noise.
+    """
+    traces = []
+    for _ in range(num_traces):
+        base_leakage = leakage_model_func(key)
+        noisy_trace = [val + random.gauss(0, noise_std) for val in base_leakage]
+        traces.append(noisy_trace)
+    return np.array(traces)
+
 def generate_power_traces_random(leakage_model_func, num_traces: int, noise_std: float = 2.0) -> np.ndarray:
+    """
+    Generating a matrix of power traces for RANDOM secret keys. 
+    To do a Test Vector Leakage Assessment (TVLA) you need to 
+    make a new, random key for every trace, in order to make 
+    the "random" population truly random.
+    """
     traces = []
     for _ in range(num_traces):
         key = os.urandom(32)  # New random key for every trace!
@@ -78,15 +149,12 @@ def generate_power_traces_random(leakage_model_func, num_traces: int, noise_std:
         traces.append(noisy_trace)
     return np.array(traces)
 
-def generate_power_traces_fixed(leakage_model_func, key: bytes, num_traces: int, noise_std: float = 2.0) -> np.ndarray:
-    traces = []
-    for _ in range(num_traces):
-        base_leakage = leakage_model_func(key)
-        noisy_trace = [val + random.gauss(0, noise_std) for val in base_leakage]
-        traces.append(noisy_trace)
-    return np.array(traces)
-
 def run_tvla(fixed_traces: np.ndarray, random_traces: np.ndarray) -> np.ndarray:
+    """
+    Computing the TVLA using Welch t-test via SciPy 
+    (a t-value of >4.5 corresponds to statistically 
+    significant leakage, as per the canon of side channel).
+    """
     time_points = min(fixed_traces.shape[1], random_traces.shape[1])
     t_values = []
     for t in range(time_points):
@@ -95,10 +163,18 @@ def run_tvla(fixed_traces: np.ndarray, random_traces: np.ndarray) -> np.ndarray:
     return np.array(t_values)
 
 def run_sca_campaign(num_traces: int = 1000, noise_std: float = 2.0) -> dict:
+    """
+    Automating the complete side-channel simulation 
+    campaign for all three modes (CPU, SLotH, TI) 
+    and outputs the statistical data.
+    """
     print(f"[*] Starting SCA Campaign with {num_traces} traces per mode...")
     start_time = time.time()
     
-    # FIXED_KEY: Total HW=128 (matches random avg) but per-chunk HW != 16.
+    # LOGICAL FIX: Use a key with total HW=128 (matches random avg) but 
+    # per-chunk HW != 16. 16 bytes of 0xFF (HW=128) + 16 bytes of 0x00 (HW=0).
+    # CPU processes 4 bytes at a time: chunks are either HW=32 or HW=0 (leaks!).
+    # SLotH processes all at once: total HW=128 (matches random, no leak!).
     FIXED_KEY = b'\xff' * 16 + b'\x00' * 16
     
     results = {
@@ -130,6 +206,7 @@ def run_sca_campaign(num_traces: int = 1000, noise_std: float = 2.0) -> dict:
     
     print("[*] Simulating TI Masked Mode (3-share Boolean masking)...")
     def split_shares(key):
+        """Splits a key into 3 random GF(2) shares such that s1 ^ s2 ^ s3 = key."""
         s1 = os.urandom(len(key))
         s2 = os.urandom(len(key))
         s3 = bytes(a ^ b ^ c for a, b, c in zip(key, s1, s2))
@@ -154,11 +231,23 @@ def run_sca_campaign(num_traces: int = 1000, noise_std: float = 2.0) -> dict:
 # =========================================================================
 # 3. FIA PARAMETERS & ADRS DOMAIN-SEPARATION CONSTANTS
 # =========================================================================
+# ADRS "type" field values. Connects to Week 5 (Hash Functions): Domain 
+# separation ensures a hash produced in one context (e.g., FORS) can never 
+# be replayed in another (e.g., WOTS).
 T_WOTS_PRF = 1; T_WOTS_HASH = 2; T_WOTS_PK = 3
 T_TREE = 4; T_FORS_PRF = 5; T_FORS_ROOTS = 6
 
 @dataclass(frozen=True)
 class Params:
+    """
+    Toy SLH-DSA parameters; map directly onto FIPS 205 / paper Table 1 [3].
+    Attributes:
+        n (int): hash/seed length in bytes (16 -> 128-bit, Category-1-like).
+        w (int): Winternitz base; lg2(w)=4 bits per chain digit.
+        h (int): XMSS hypertree height -> 2^h one-time WOTS keys.
+        a (int): FORS tree height -> 2^a = 16 leaves per FORS tree.
+        k (int): number of FORS trees.
+    """
     n: int = 16; w: int = 16; h: int = 2; a: int = 4; k: int = 4
     
     @property
@@ -187,6 +276,8 @@ PRESETS = {"toy": Params(), "micro": Params(n=8, w=16, h=2, a=3, k=3)}
 # =========================================================================
 # 4. FIA HASH INSTANTIATIONS & DOMAIN SEPARATION
 # =========================================================================
+# Six SLH-DSA functions (Fig. 1 of paper [3]). We use the SHAKE256 
+# instantiation (Week 5: Hash Functions).
 def _shake(data: bytes, n: int) -> bytes: return hashlib.shake_256(data).digest(n)
 def PRF(pk_seed: bytes, sk_seed: bytes, adrs: "ADRS", n: int) -> bytes: return _shake(pk_seed + adrs.pack() + sk_seed, n)
 def PRF_MSG(sk_prf: bytes, opt: bytes, msg: bytes, n: int) -> bytes: return _shake(sk_prf + opt + msg, n)
@@ -197,6 +288,12 @@ def H_MSG(R: bytes, pk: bytes, msg: bytes, m: int) -> bytes: return _shake(R + p
 
 @dataclass
 class ADRS:
+    """
+    Its implementation includes a 32-byte domain-separation 
+    address in a toy field layout. This ensures cryptographic 
+    separation between the outputs of the hash function on 
+    different trees, layers and chain indices (week 5).
+    """
     layer: int = 0; tree: int = 0; type: int = 0; kp: int = 0; chain: int = 0; hash: int = 0
     
     def copy(self) -> "ADRS": return ADRS(self.layer, self.tree, self.type, self.kp, self.chain, self.hash)
@@ -206,6 +303,12 @@ class ADRS:
                 self.chain.to_bytes(4, "big") + self.hash.to_bytes(4, "big") + b"\x00" * 4)
 
 def bits_to_digits(data: bytes, count: int, lg_w: int) -> List[int]:
+    """
+    It also adopts MSB-first base-w digit extraction 
+    (relevant to week 2/4, on Modular Operations), 
+    converting a byte string into base-w integers 
+    required for the Winternitz chains.
+    """
     out, acc, nbits = [], 0, 0
     for byte in data:
         acc = (acc << 8) | byte; nbits += 8
@@ -215,6 +318,11 @@ def bits_to_digits(data: bytes, count: int, lg_w: int) -> List[int]:
     return out
 
 def split_digest(digest: bytes, p: Params) -> Tuple[List[int], int]:
+    """
+    Splits the H_msg digest into two parts:
+    1. 'k' indices for selecting leaves in the 'k' FORS trees.
+    2. One index for selecting the XMSS hypertree leaf (WOTS key pair).
+    """
     total = p.k * p.a + p.h
     acc = int.from_bytes(digest, "big") >> (len(digest) * 8 - total)
     idx = acc & ((1 << p.h) - 1); acc >>= p.h
@@ -224,9 +332,11 @@ def split_digest(digest: bytes, p: Params) -> Tuple[List[int], int]:
 # =========================================================================
 # 5. FIA FAULT-INJECTION ENGINE
 # =========================================================================
+# Five fault models approximating physical glitches [1, 2]:
 FAULT_MODELS = ("bitflip", "zero_word", "random_word", "skip_iter", "index_shift")
 
 def inject_fault(data: bytes, model: str, rng: random.Random) -> bytes:
+    """Applies a specific physical fault model (voltage/clock glitch) to a byte string."""
     if not data: return data
     if model == "bitflip":
         i = rng.randrange(len(data)); return data[:i] + bytes([data[i] ^ (1 << rng.randrange(8))]) + data[i+1:]
@@ -238,9 +348,14 @@ def inject_fault(data: bytes, model: str, rng: random.Random) -> bytes:
 
 @dataclass
 class FaultEvent:
+    """Audit log of one injected fault (before/after values, where, how)."""
     point: str; model: str; meta: dict; before: str; after: str
 
 class Injector:
+    """
+    The core fault injection controller.
+    Decides WHEN (mode) and HOW (model) each hook fires; logs every event.
+    """
     def __init__(self, seed: int = 0, mode: str = "none", rate: float = 0.0, 
                  target: Optional[Tuple[str, int]] = None, model: str = "bitflip"):
         self.rng = random.Random(seed); self.mode = mode; self.rate = rate
@@ -248,6 +363,7 @@ class Injector:
         self.counts = Counter(); self.events = []; self.fired = False
         
     def _fires(self, point: str) -> bool:
+        """Determines if a fault should be injected at the current hook point."""
         if self.mode == "none": return False
         occ = self.counts[point]; self.counts[point] += 1
         if self.mode == "targeted":
@@ -257,19 +373,23 @@ class Injector:
         return self.rng.random() < self.rate
         
     def _log(self, point: str, model: str, meta: dict, before: str, after: str):
+        """Logs a fault event for post-mortem analysis."""
         self.events.append(FaultEvent(point, model, meta, str(before)[:24], str(after)[:24]))
         
     def bytes_fault(self, point: str, data: bytes, **meta) -> bytes:
+        """Hook for intercepting and faulting byte strings (e.g., hash outputs)."""
         if not self._fires(point): return data
         m = self.model if self.model in ("bitflip", "zero_word", "random_word") else "bitflip"
         out = inject_fault(data, m, self.rng); self._log(point, m, meta, data.hex(), out.hex()); return out
         
     def index_fault(self, point: str, value: int, nbits: int, **meta) -> int:
+        """Hook for intercepting and faulting integer indices (e.g., tree selectors)."""
         if not self._fires(point): return value
         delta = self.rng.randrange(1, 1 << nbits); out = (value + delta) % (1 << nbits)
         self._log(point, "index_shift", meta, value, out); return out
         
     def skip_fault(self, point: str, **meta) -> bool:
+        """Hook for simulating a skipped computation (e.g., loop iteration bypass)."""
         if not self._fires(point): return False
         self._log(point, "skip_iter", meta, "F()", "skipped"); return True
 
@@ -279,16 +399,27 @@ NO_FAULT = Injector(mode="none")
 # 6. FIA WOTS+ (WINTERNITZ ONE-TIME SIGNATURE)
 # =========================================================================
 def wots_checksum(digits: List[int], p: Params) -> List[int]:
+    """
+    At last, the checksum prevents the lowering of chain depths 
+    in order to prevent forgery. This is related to week 10 
+    (Digital Signatures) as it prevents an attacker from 
+    raising the chain indices of a valid signature.
+    """
     csum = sum(p.w - 1 - d for d in digits)
     shift = (8 - ((p.len2 * p.lg_w) % 8)) % 8
     blob = (csum << shift).to_bytes((p.len2 * p.lg_w + 7) // 8, "big")
     return bits_to_digits(blob, p.len2, p.lg_w)
 
 def message_digits(msg: bytes, p: Params) -> List[int]:
+    """Converts a message hash into Winternitz base-w digits + checksum."""
     return bits_to_digits(msg, p.len1, p.lg_w) + wots_checksum(bits_to_digits(msg, p.len1, p.lg_w), p)
 
 def wots_chain(x: bytes, start: int, steps: int, pk_s: bytes, adrs: "ADRS", 
                p: Params, inj: Injector = NO_FAULT, tag: str = "") -> bytes:
+    """
+    X_j = F(PK.seed, ADRS(j), X_{j-1}); ~80-90% of all hashing (paper [3] Table 3).
+    Faults can be injected here to skip iterations or corrupt intermediate values.
+    """
     for i in range(start, start + steps):
         if inj.skip_fault("wots.skip", chain=tag, i=i): continue
         a = adrs.copy(); a.type, a.hash = T_WOTS_HASH, i
@@ -296,6 +427,7 @@ def wots_chain(x: bytes, start: int, steps: int, pk_s: bytes, adrs: "ADRS",
     return x
 
 def wots_pk_gen(pk_s: bytes, sk_s: bytes, adrs: "ADRS", p: Params) -> bytes:
+    """Keygen: run every chain to w-1 and compress the ends into the public key."""
     ends = []
     for i in range(p.wots_len):
         a = adrs.copy(); a.type, a.chain, a.hash = T_WOTS_PRF, i, 0
@@ -304,6 +436,7 @@ def wots_pk_gen(pk_s: bytes, sk_s: bytes, adrs: "ADRS", p: Params) -> bytes:
 
 def wots_sign(msg: bytes, pk_s: bytes, sk_s: bytes, adrs: "ADRS", 
               p: Params, inj: Injector = NO_FAULT) -> List[bytes]:
+    """Sign: for each digit d, run the secret chain d steps (hooks can shift d / corrupt sk)."""
     digits = message_digits(msg, p); sig = []
     for i, d in enumerate(digits):
         d = inj.index_fault("wots.digit", d, p.lg_w, chain=i)
@@ -313,6 +446,7 @@ def wots_sign(msg: bytes, pk_s: bytes, sk_s: bytes, adrs: "ADRS",
     return sig
 
 def wots_pk_from_sig(sig: List[bytes], msg: bytes, pk_s: bytes, adrs: "ADRS", p: Params) -> bytes:
+    """Verify: complete each chain from the signed digit up to w-1."""
     digits = message_digits(msg, p); ends = []
     for i, (s, d) in enumerate(zip(sig, digits)):
         ends.append(wots_chain(s, d, p.w - 1 - d, pk_s, adrs, p, tag=f"v{i}"))
@@ -323,6 +457,7 @@ def wots_pk_from_sig(sig: List[bytes], msg: bytes, pk_s: bytes, adrs: "ADRS", p:
 # =========================================================================
 def merkle_root_and_path(leaves: List[bytes], leaf_idx: int, pk_s: bytes, 
                          base_adrs: "ADRS", p: Params) -> Tuple[bytes, List[bytes]]:
+    """Build full tree; return (root, auth path for leaf_idx)."""
     level = leaves; path = []; idx = leaf_idx; height = 0
     while len(level) > 1:
         path.append(level[idx ^ 1]); nxt = []
@@ -334,6 +469,7 @@ def merkle_root_and_path(leaves: List[bytes], leaf_idx: int, pk_s: bytes,
 
 def fold_path(leaf_pk: bytes, leaf_idx: int, path: List[bytes], pk_s: bytes, 
               base_adrs: "ADRS", p: Params) -> bytes:
+    """Recompute root from a leaf + auth path (verifier side)."""
     node, idx = leaf_pk, leaf_idx
     for height, sib in enumerate(path):
         a = base_adrs.copy(); a.type, a.kp, a.chain = T_TREE, height, idx >> 1
@@ -348,6 +484,7 @@ def fors_adrs(wots_idx: int, fors_tree_idx: int) -> "ADRS":
     return a
 
 def fors_leaves(pk_s: bytes, sk_s: bytes, wots_idx: int, fors_tree_idx: int, p: Params) -> Tuple[List[bytes], List[bytes]]:
+    """All t secret leaves (via PRF on SK.seed) and their public images."""
     sks, pks = [], []
     for j in range(p.t):
         a = ADRS(); a.type = T_FORS_PRF; a.tree = 0; a.kp = wots_idx; a.chain = fors_tree_idx; a.hash = j
@@ -360,6 +497,10 @@ class ForsPart:
 
 def fors_sign(indices: List[int], pk_s: bytes, sk_s: bytes, wots_idx: int, 
               p: Params, inj: Injector = NO_FAULT, order: Optional[List[int]] = None) -> List[ForsPart]:
+    """
+    Select one leaf per tree. THE KEY FAULT: index_shift reveals a wrong leaf.
+    This is the primary target for fault injection as noted in [1] and [2].
+    """
     out = {}
     for fors_tree_idx in (order if order is not None else range(p.k)):
         sel = inj.index_fault("fors.index", indices[fors_tree_idx], p.a, tree=fors_tree_idx)
@@ -374,6 +515,10 @@ def fors_sign(indices: List[int], pk_s: bytes, sk_s: bytes, wots_idx: int,
 
 def fors_pk_from_sig(parts: List[ForsPart], indices: List[int], pk_s: bytes, 
                      wots_idx: int, p: Params) -> bytes:
+    """
+    Recover PK_FORS. Signer uses THIS same call, so a faulted leaf still verifies.
+    This self-consistency is the core vulnerability described in [3] Section 2.3.
+    """
     roots = []
     for fors_tree_idx, part in enumerate(parts):
         a = ADRS(); a.type = T_FORS_PRF; a.tree = 0; a.kp = wots_idx; a.chain = fors_tree_idx; a.hash = indices[fors_tree_idx]
@@ -390,15 +535,18 @@ def fors_pk_from_sig(parts: List[ForsPart], indices: List[int], pk_s: bytes,
 # =========================================================================
 @dataclass
 class Signature:
+    """Container for the complete SLH-DSA signature (Week 10: Digital Signatures)."""
     R: bytes; fors: List[ForsPart]; wots: List[bytes]; ht_path: List[bytes]
     
     def to_bytes(self) -> bytes:
+        """Serializes the signature into a byte string."""
         blob = self.R
         for part in self.fors: blob += part.leaf + b"".join(part.path)
         return blob + b"".join(self.wots) + b"".join(self.ht_path)
         
     @staticmethod
     def from_bytes(blob: bytes, p: Params) -> "Signature":
+        """Deserializes a byte string back into a Signature object."""
         n, off = p.n, 0; R = blob[off:off+n]; off += n; fors = []
         for _ in range(p.k):
             leaf = blob[off:off+n]; off += n
@@ -409,6 +557,10 @@ class Signature:
         return Signature(R, fors, wots, ht_path)
 
 class SLH:
+    """
+    Toy SLH-DSA: keygen, sign (with fault hooks), verify.
+    Implements the architecture described in Saarinen [3].
+    """
     def __init__(self, p: Params, seed: Optional[bytes] = None):
         self.p = p
         rng = random.Random(int.from_bytes(seed, "big")) if seed else random.Random(0xC0FFEE)
@@ -419,6 +571,7 @@ class SLH:
         self.pk_root = self.ht_nodes[-1][0]
         
     def _keygen(self) -> Tuple[List[bytes], List[List[bytes]]]:
+        """Generates the XMSS hypertree (WOTS public keys and Merkle tree)."""
         p = self.p; leaves = []
         for kp in range(1 << p.h):
             a = ADRS(); a.type = T_WOTS_PRF; a.tree = 0; a.kp = kp
@@ -438,6 +591,10 @@ class SLH:
         
     def sign(self, msg: bytes, inj: Injector = NO_FAULT, opt: Optional[bytes] = None, 
              shuffle: bool = False, rng: Optional[random.Random] = None) -> Signature:
+        """
+        Generates an SLH-DSA signature for a message.
+        This is where fault injection hooks are placed throughout the algorithm.
+        """
         p = self.p; opt = opt if opt is not None else os.urandom(p.n)
         R = PRF_MSG(self.sk_prf, opt, msg, p.n); R = inj.bytes_fault("msg.R", R)
         digest = H_MSG(R, self.pk, msg, p.m); digest = inj.bytes_fault("msg.digest", digest)
@@ -454,6 +611,10 @@ class SLH:
         return Signature(R, fors, wots, path)
         
     def verify(self, msg: bytes, sig: Signature) -> bool:
+        """
+        Verifies an SLH-DSA signature.
+        Recomputes PK_FORS from the signature and checks if it chains to PK.root.
+        """
         p = self.p
         if len(sig.to_bytes()) != p.sig_len: return False
         digest = H_MSG(sig.R, self.pk, msg, p.m); indices, idx = split_digest(digest, p)
@@ -470,11 +631,16 @@ class SLH:
 # 10. FIA ATTACKER: HARVEST LEAKED LEAVES + FORGE
 # =========================================================================
 class Attacker:
+    """
+    Simulates an attacker harvesting leaked FORS leaves to forge signatures.
+    Two leaked leaves in one FORS tree break few-timeness -> existential forgery [1].
+    """
     def __init__(self, slh: SLH):
         self.s = slh; self.p = slh.p
         self.known = defaultdict(dict); self.ht_anchor = {}; self.messages = []
         
     def _tree_roots(self, sig: Signature, wots_idx: int, indices: List[int]) -> List[bytes]:
+        """Helper to compute the true roots of the FORS trees from a signature."""
         roots = []
         for t, part in enumerate(sig.fors):
             a = ADRS(); a.type = T_FORS_PRF; a.tree = 0; a.kp = wots_idx; a.chain = t; a.hash = indices[t]
@@ -484,6 +650,10 @@ class Attacker:
         return roots
         
     def harvest(self, msg: bytes, sig: Signature, trusted: bool = False) -> int:
+        """
+        Processes a signature to extract secret FORS leaves.
+        trusted=True: honest sig (gives true roots). Else: match leaked leaf to a root.
+        """
         p = self.p; digest = H_MSG(sig.R, self.s.pk, msg, p.m); indices, idx = split_digest(digest, p); gained = 0
         if trusted:
             roots = self._tree_roots(sig, idx, indices); self.ht_anchor[idx] = sig; self.messages.append(msg)
@@ -501,6 +671,10 @@ class Attacker:
         return gained
         
     def forge(self, tries: int = 400000) -> Optional[Tuple[bytes, Signature]]:
+        """
+        Find M' != M whose digest only uses leaves we already own.
+        This demonstrates the existential forgery capability [1].
+        """
         p = self.p
         if not self.ht_anchor: return None
         idx0, anchor = next(iter(self.ht_anchor.items()))
@@ -522,6 +696,7 @@ CATEGORIES = ("rejected", "benign", "silent_valid", "silent_leaky")
 
 @dataclass
 class FuzzResult:
+    """Collects statistics from the fuzzing campaign."""
     trials: int
     counts: Counter = field(default_factory=Counter)
     points: Counter = field(default_factory=Counter)
@@ -530,11 +705,16 @@ class FuzzResult:
     seconds: float = 0.0
     
     def as_dict(self) -> dict:
+        """Serializes the results to a dictionary for JSON export."""
         return {"trials": self.trials, "counts": dict(self.counts), "fault_points": dict(self.points),
                 "models": dict(self.models), "seconds": round(self.seconds, 3), "examples": self.examples[:10]}
 
 def run_fuzzer(slh: SLH, msg: bytes, trials: int = 300, seed: int = 1, 
                rate: float = 0.02, model: str = "bitflip", target: Optional[Tuple[str, int]] = None) -> FuzzResult:
+    """
+    The main fuzzing loop. Injects faults, signs, verifies, and checks for leaks.
+    Categorizes outcomes into rejected, benign, silent_valid, or silent_leaky.
+    """
     p = slh.p; golden = slh.sign(msg, opt=b"\x00"*p.n)
     attacker = Attacker(slh); attacker.harvest(msg, golden, trusted=True)
     res = FuzzResult(trials); t0 = time.perf_counter()
@@ -553,10 +733,21 @@ def run_fuzzer(slh: SLH, msg: bytes, trials: int = 300, seed: int = 1,
                 res.examples.append({"trial": i, "point": ev.point, "model": ev.model, "meta": ev.meta})
     res.seconds = time.perf_counter() - t0; return res
 
-def verify_before_release(slh: SLH, msg: bytes, sig: Signature) -> bool: return slh.verify(msg, sig)
+def verify_before_release(slh: SLH, msg: bytes, sig: Signature) -> bool: 
+    """
+    Countermeasure 1: Post-signing verification.
+    As noted in [3], this is INEFFECTIVE for FORS faults because the faulted 
+    signature is self-consistent and will pass verification!
+    """
+    return slh.verify(msg, sig)
 
 def redundant_sign(slh: SLH, msg: bytes, inj_factory, runs: int = 2, 
                    shuffle: bool = False, seed: int = 0) -> Tuple[Optional[Signature], bool]:
+    """
+    Countermeasure 2: Redundant signing [2].
+    Sign the message multiple times and compare the results.
+    Shuffling the execution order helps prevent common-mode faults.
+    """
     p = slh.p; opt = b"\x11"*p.n; outs = []
     for r in range(runs):
         rng = random.Random(seed+r) if shuffle else None
@@ -566,6 +757,7 @@ def redundant_sign(slh: SLH, msg: bytes, inj_factory, runs: int = 2,
     return outs[0], False
 
 def bench_defenses(slh: SLH, msg: bytes, trials: int = 120, seed: int = 7) -> dict:
+    """Benchmarks the effectiveness and overhead of different countermeasures [2]."""
     p = slh.p; stats = {k: {"detected": 0, "missed": 0, "time": 0.0} for k in ("none", "verify_after_sign", "redundant_x2", "redundant_x3_shuffled")}
     def mk(i: int, run: int = 0) -> Injector: 
         return Injector(seed=seed*1000+i*10+run, mode="targeted", target=("fors.index", i%p.k), model="index_shift")
@@ -586,10 +778,12 @@ def bench_defenses(slh: SLH, msg: bytes, trials: int = 120, seed: int = 7) -> di
 # 12. REPORTING, CLI, AND EXTENSIVE HELP DOCUMENTATION
 # =========================================================================
 def bar(label: str, value: int, total: int, width: int = 34) -> str:
+    """Creates a simple ASCII progress bar for terminal output."""
     filled = int(width*value/total) if total else 0; pct = 100*value/total if total else 0
     return f"  {label:<14} {'#'*filled}{'.'*(width-filled)} {value:>5} ({pct:5.1f}%)"
 
 def print_fuzz(res: FuzzResult):
+    """Prints a summary of the fuzzing campaign results."""
     fired = sum(res.counts[c] for c in CATEGORIES)
     print(f"\nFault campaign: {res.trials} trials, {fired} faults landed, {res.seconds:.2f}s")
     for c in CATEGORIES: print(bar(c, res.counts[c], fired))
@@ -605,6 +799,7 @@ def print_fuzz(res: FuzzResult):
     print("  fors.index faults -- see `fia demo` and `fia defense`.")
 
 def print_defenses(stats: dict):
+    """Prints the benchmark results for the countermeasures."""
     print("\nCountermeasure benchmark (targeted FORS index faults)")
     print(f"  {'strategy':<26}{'detected':>10}{'missed':>9}{'overhead':>11}")
     for k, v in stats.items(): print(f"  {k:<26}{v['detection_rate']:>10}{v['missed']:>9}{v['overhead']:>11}")
@@ -612,6 +807,7 @@ def print_defenses(stats: dict):
     print("  faults stay self-consistent (paper Sec. 6.5 [3]). Redundancy+shuffling catches all.")
 
 def demo_fia(p: Params, seed: int):
+    """Runs a step-by-step demonstration of the FIA attack and forgery."""
     slh = SLH(p, seed=b"demo-seed"); msg = b"firmware image v1.0 -- boot payload"
     print(f"Params: {p.describe()}"); print(f"PK.root = {slh.pk_root.hex()[:32]}...")
     sig = slh.sign(msg)
