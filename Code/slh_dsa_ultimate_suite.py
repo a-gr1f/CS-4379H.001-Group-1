@@ -98,28 +98,66 @@ def simulate_cpu_leakage(SK_seed: bytes) -> List[int]:
         trace.append(hamming_weight(chunk))
     return trace
 
-def simulate_sloth_hardware_leakage(SK_seed: bytes) -> List[int]:
-    """
-    SLotH Hardware Mode Leakage Model [3, Sec. 6.4].
-    For the SLotH accelerator it simulates loading the full 256-bit 
-    SK.seed into one "wide" KECC_SKSD register in one (single) cycle in 
-    Results/, thereby presumably shrinking the leakage window down to one single point.
-    """
-    total_hw = sum(hamming_weight(b) for b in SK_seed)
-    return [total_hw]
+# --- SLotH hardware leakage models (paper [3], Sections 3.1, 6.2 and 6.4) ---
+# In SLotH the key is never processed word-by-word. The whole PRF input block
+# (PK.seed || ADRS || SK.seed || padding) is loaded into the 1600-bit Keccak
+# state register in a single cycle. Per [3] 6.4, the dominant power draw is the
+# register "toggling": the Hamming DISTANCE between the final state of the
+# previous hash and the new input block.
+#
+# A pure Hamming-distance model leaks NOTHING about the key when the previous
+# state is random (prev XOR key is uniformly random whatever the key is). Real
+# CMOS also leaks a little of the new value itself (coupling, glitches), so we
+# add a small Hamming-weight term scaled by SLOTH_HW_WEIGHT. This is a
+# SANDBOX ASSUMPTION, not a number from the paper: set it to 0.0 for an ideal
+# register, raise it to model a leakier circuit (CLI: --hw-weight).
+KECCAK_STATE_BYTES = 200   # 1600-bit Keccak-f[1600] state
+SLOTH_HW_WEIGHT = 0.1      # residual leakage of the new register value
 
-def simulate_ti_masked_leakage(shares: List[bytes]) -> List[int]:
+def _hd(a: bytes, b: bytes) -> int:
+    """Hamming distance between two equal-length byte strings."""
+    return hamming_weight(int.from_bytes(a, "big") ^ int.from_bytes(b, "big"))
+
+def _xor(a: bytes, b: bytes) -> bytes:
+    """Byte-wise XOR of two equal-length byte strings."""
+    return (int.from_bytes(a, "big") ^ int.from_bytes(b, "big")).to_bytes(len(a), "big")
+
+def _prf_input_block(SK_seed: bytes) -> bytes:
     """
-    Threshold Implementation (TI) Masked Mode Leakage Model.
-    The system further simulates the processing of three independent 
-    Boolean shares over GF(2). This is relevant to Week 2/4 (Abstract Algebra) 
-    as the randomness of each share implies that its individual Hamming Weight 
-    reveals no information about the underlying secret.
+    The 1600-bit state loaded for a PRF call: PK.seed || ADRS || SK.seed,
+    zero-padded. PK.seed and ADRS are randomized per trace, as in the paper's
+    fixed-vs-random setup ([3] 6.2: only SK.seed is fixed).
     """
-    trace = []
-    for share in shares:
-        trace.append(sum(hamming_weight(b) for b in share))
-    return trace
+    block = os.urandom(32) + os.urandom(32) + SK_seed
+    return block + b"\x00" * (KECCAK_STATE_BYTES - len(block))
+
+def simulate_sloth_unmasked_leakage(SK_seed: bytes, hw_weight: float = SLOTH_HW_WEIGHT) -> List[float]:
+    """
+    SLotH Mode (no masking): the whole PRF input block is loaded in ONE cycle.
+    Leakage = HD(previous Keccak state, new block) + hw_weight * HW(new block).
+    The previous state is the output of an earlier hash, i.e. pseudorandom.
+    """
+    prev_state = os.urandom(KECCAK_STATE_BYTES)
+    new_state = _prf_input_block(SK_seed)
+    return [_hd(prev_state, new_state) + hw_weight * sum(hamming_weight(b) for b in new_state)]
+
+def simulate_sloth_masked_leakage(SK_seed: bytes, hw_weight: float = SLOTH_HW_WEIGHT) -> List[float]:
+    """
+    SLotH Mode (Threshold Implementation, [3] 3.1 and 6.2): the state is split
+    into THREE Boolean shares, A ^ B ^ C = block, with fresh random A and B on
+    every call. Each share has its own register and is loaded in the same cycle,
+    so the sample is the sum over the three share registers. Every single share
+    is uniformly random, so a first-order t-test should find no leakage.
+    """
+    block = _prf_input_block(SK_seed)
+    share_a = os.urandom(KECCAK_STATE_BYTES)
+    share_b = os.urandom(KECCAK_STATE_BYTES)
+    share_c = _xor(_xor(block, share_a), share_b)
+    total = 0.0
+    for share in (share_a, share_b, share_c):
+        prev_share = os.urandom(KECCAK_STATE_BYTES)
+        total += _hd(prev_share, share) + hw_weight * sum(hamming_weight(b) for b in share)
+    return [total]
 
 def generate_power_traces_fixed(leakage_model_func, key: bytes, num_traces: int, noise_std: float = 2.0) -> np.ndarray:
     """
@@ -162,71 +200,107 @@ def run_tvla(fixed_traces: np.ndarray, random_traces: np.ndarray) -> np.ndarray:
         t_values.append(abs(t_stat))
     return np.array(t_values)
 
-def run_sca_campaign(num_traces: int = 1000, noise_std: float = 2.0) -> dict:
+SCA_KEY_SEED = 2026   # makes the "random" fixed keys the same on every run
+
+def _random_key_in_band(rng: random.Random, lo: int, hi: int, key_len: int = 32) -> bytes:
+    """Draw random keys from rng until one has between lo and hi one-bits."""
+    while True:
+        k = bytes(rng.randrange(256) for _ in range(key_len))
+        if lo <= sum(hamming_weight(b) for b in k) <= hi:
+            return k
+
+def default_sca_keys(seed: int = SCA_KEY_SEED) -> List[Tuple[str, bytes]]:
     """
-    Automating the complete side-channel simulation 
-    campaign for all three modes (CPU, SLotH, TI) 
-    and outputs the statistical data.
+    The fixed keys the SCA campaign tests by default. A random key has ~128
+    one-bits (std ~8), and the one-bit count is what Hamming-weight models leak,
+    so the set covers:
+      - patterns that are 'average' overall (0xAA..) or per word (0x0123..ef),
+      - extreme patterns far from 128 one-bits (0x00.., 0x01..),
+      - realistic random keys with an average, low and high one-bit count.
+    The random keys are drawn from a seeded RNG so every run tests the same keys.
     """
-    print(f"[*] Starting SCA Campaign with {num_traces} traces per mode...")
+    rng = random.Random(seed)
+    return [
+        ("0xAA x32", bytes([0xAA] * 32)),
+        ("0x0123..ef pattern", bytes.fromhex("0123456789abcdef" * 4)),
+        ("0x00 x32", bytes(32)),
+        ("0x01 x32", bytes([0x01] * 32)),
+        ("random, average", _random_key_in_band(rng, 126, 130)),
+        ("random, low", _random_key_in_band(rng, 114, 118)),
+        ("random, high", _random_key_in_band(rng, 138, 142)),
+    ]
+
+def run_sca_for_key(fixed_key: bytes, num_traces: int, noise_std: float,
+                    hw_weight: float) -> dict:
+    """Fixed-vs-random TVLA for ONE fixed key across every leakage model."""
+    modes = [
+        ("CPU_WordByWord", simulate_cpu_leakage),
+        ("SLotH_Unmasked", lambda k: simulate_sloth_unmasked_leakage(k, hw_weight)),
+        ("SLotH_Masked_TI", lambda k: simulate_sloth_masked_leakage(k, hw_weight)),
+    ]
+    out = {}
+    for name, model in modes:
+        fixed = generate_power_traces_fixed(model, fixed_key, num_traces, noise_std)
+        rand = generate_power_traces_random(model, num_traces, noise_std)
+        t_vals = run_tvla(fixed, rand)
+        out[name] = {
+            "max_t_value": float(np.max(t_vals)),
+            "leakage_detected": bool(np.max(t_vals) > 4.5),
+            "leakage_points": len(t_vals)
+        }
+    return out
+
+def run_sca_campaign(num_traces: int = 1000, noise_std: float = 2.0,
+                     keys: Optional[List[Tuple[str, bytes]]] = None,
+                     hw_weight: float = SLOTH_HW_WEIGHT) -> dict:
+    """
+    Runs the fixed-vs-random TVLA campaign for every fixed key in `keys`
+    (default: default_sca_keys()) and every leakage model.
+    Fixed set: the same SK.seed in every trace. Random set: a fresh SK.seed per
+    trace. Results are reported per key, because a single fixed key can hide
+    leakage (e.g. 0xAA.. has exactly the average one-bit count).
+    """
+    keys = keys if keys is not None else default_sca_keys()
+    print(f"[*] Starting SCA Campaign: {len(keys)} fixed keys x 3 modes, "
+          f"{num_traces} traces per set...")
     start_time = time.time()
-    
-    # LOGICAL FIX: Use a key with total HW=128 (matches random avg) but 
-    # per-chunk HW != 16. 16 bytes of 0xFF (HW=128) + 16 bytes of 0x00 (HW=0).
-    # CPU processes 4 bytes at a time: chunks are either HW=32 or HW=0 (leaks!).
-    # SLotH processes all at once: total HW=128 (matches random, no leak!).
-    FIXED_KEY = b'\xff' * 16 + b'\x00' * 16
-    
+
     results = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "traces_per_mode": num_traces,
         "noise_std_dev": noise_std,
-        "modes": {}
+        "sloth_hw_weight": hw_weight,
+        "keys": []
     }
-    
-    print("[*] Simulating CPU Mode (Word-by-word processing)...")
-    cpu_fixed = generate_power_traces_fixed(simulate_cpu_leakage, FIXED_KEY, num_traces, noise_std)
-    cpu_random = generate_power_traces_random(simulate_cpu_leakage, num_traces, noise_std)
-    cpu_t_vals = run_tvla(cpu_fixed, cpu_random)
-    results["modes"]["CPU_Vulnerable"] = {
-        "max_t_value": float(np.max(cpu_t_vals)),
-        "leakage_detected": bool(np.max(cpu_t_vals) > 4.5),
-        "leakage_points": len(cpu_t_vals)
-    }
-    
-    print("[*] Simulating SLotH Hardware Mode (Single-cycle load)...")
-    hw_fixed = generate_power_traces_fixed(simulate_sloth_hardware_leakage, FIXED_KEY, num_traces, noise_std)
-    hw_random = generate_power_traces_random(simulate_sloth_hardware_leakage, num_traces, noise_std)
-    hw_t_vals = run_tvla(hw_fixed, hw_random)
-    results["modes"]["SLotH_Hardware_Protected"] = {
-        "max_t_value": float(np.max(hw_t_vals)),
-        "leakage_detected": bool(np.max(hw_t_vals) > 4.5),
-        "leakage_points": len(hw_t_vals)
-    }
-    
-    print("[*] Simulating TI Masked Mode (3-share Boolean masking)...")
-    def split_shares(key):
-        """Splits a key into 3 random GF(2) shares such that s1 ^ s2 ^ s3 = key."""
-        s1 = os.urandom(len(key))
-        s2 = os.urandom(len(key))
-        s3 = bytes(a ^ b ^ c for a, b, c in zip(key, s1, s2))
-        return [s1, s2, s3]
-    
-    def ti_leakage_wrapper(key):
-        return simulate_ti_masked_leakage(split_shares(key))
-        
-    ti_fixed = generate_power_traces_fixed(ti_leakage_wrapper, FIXED_KEY, num_traces, noise_std)
-    ti_random = generate_power_traces_random(ti_leakage_wrapper, num_traces, noise_std)
-    ti_t_vals = run_tvla(ti_fixed, ti_random)
-    results["modes"]["TI_Masked_Protected"] = {
-        "max_t_value": float(np.max(ti_t_vals)),
-        "leakage_detected": bool(np.max(ti_t_vals) > 4.5),
-        "leakage_points": len(ti_t_vals)
-    }
-    
+    for name, key in keys:
+        print(f"[*] Testing fixed key: {name}...")
+        results["keys"].append({
+            "name": name,
+            "key_hex": key.hex(),
+            "one_bits": sum(hamming_weight(b) for b in key),
+            "modes": run_sca_for_key(key, num_traces, noise_std, hw_weight),
+        })
+
     elapsed = time.time() - start_time
     results["execution_time_seconds"] = round(elapsed, 2)
     return results
+
+def print_sca(results: dict):
+    """Prints one row per fixed key and one column per leakage model."""
+    modes = list(results["keys"][0]["modes"]) if results["keys"] else []
+    width = 22 + 7 + 18 * len(modes)
+    print("\n" + "=" * width)
+    print(f" SCA CAMPAIGN SUMMARY (fixed-vs-random TVLA, {results['traces_per_mode']} traces per set)")
+    print(" Max |t| per mode; * = leakage detected (|t| > 4.5). Random keys average 128 one-bits.")
+    print("=" * width)
+    print(f"{'Fixed key':<22}{'1-bits':>7}" + "".join(f"{m:>18}" for m in modes))
+    print("-" * width)
+    for entry in results["keys"]:
+        cells = ""
+        for m in modes:
+            d = entry["modes"][m]
+            cells += f"{d['max_t_value']:>17.2f}{'*' if d['leakage_detected'] else ' '}"
+        print(f"{entry['name']:<22}{entry['one_bits']:>7}{cells}")
 
 # =========================================================================
 # 3. FIA PARAMETERS & ADRS DOMAIN-SEPARATION CONSTANTS
@@ -858,10 +932,16 @@ GLOBAL FLAGS
 `sca` OPTIONS
   --traces N        Power traces per mode (default 1000). More traces => tighter t-test.
   --noise F         Gaussian noise std-dev added to each trace (default 2.0).
+  --fixed-key HEX   Fixed SK.seed to test (repeatable). Default: 7 built-in keys
+                    (0xAA.., 0x0123..ef, 0x00.., 0x01.., seeded random keys with
+                    average / low / high one-bit counts). Results are per key.
+  --key-seed N      Seed for the built-in random fixed keys (default 2026).
+  --hw-weight F     SLotH residual leakage of the new register value; 0 = ideal
+                    register (default 0.1, a sandbox assumption, not from [3]).
   Modes compared:
-    CPU_Vulnerable            word-by-word key load -> leaks (t > 4.5)
-    SLotH_Hardware_Protected  single-cycle KECC_SKSD load -> no leak [3, Sec. 6.4]
-    TI_Masked_Protected       3-share GF(2) Threshold Implementation -> no leak
+    CPU_WordByWord    HW of each 32-bit key word, 8 points [3, Sec. 6.1, Fig. 6]
+    SLotH_Unmasked    HD of single-cycle 1600-bit Keccak state load [3, Sec. 6.4, Fig. 8]
+    SLotH_Masked_TI   same load as 3 refreshed Boolean shares [3, Sec. 3.1/6.2, Fig. 7]
   Output: Results/sca_results_<ts>.json
 
 `fia` SUBCOMMANDS
@@ -912,6 +992,13 @@ REFERENCES (IEEE in-text)
     sca_parser = subparsers.add_parser("sca", help="Run Side-Channel Analysis (SCA) TVLA simulation")
     sca_parser.add_argument("--traces", type=int, default=1000, help="Number of power traces to simulate per mode (default: 1000)")
     sca_parser.add_argument("--noise", type=float, default=2.0, help="Standard deviation of Gaussian noise (default: 2.0)")
+    sca_parser.add_argument("--fixed-key", action="append", default=None, metavar="HEX",
+                            help="Fixed SK.seed to test, as hex. Repeat to test several keys. "
+                                 "Default: a built-in set of 7 keys (patterns + seeded random keys)")
+    sca_parser.add_argument("--key-seed", type=int, default=SCA_KEY_SEED,
+                            help=f"Seed for the built-in random fixed keys (default: {SCA_KEY_SEED})")
+    sca_parser.add_argument("--hw-weight", type=float, default=SLOTH_HW_WEIGHT,
+                            help=f"SLotH residual leakage of the new register value; 0 = ideal (default: {SLOTH_HW_WEIGHT})")
     
     fia_parser = subparsers.add_parser("fia", help="Run Fault Injection Attack (FIA) engine")
     fia_subparsers = fia_parser.add_subparsers(dest="fia_command", help="FIA subcommands")
@@ -941,15 +1028,12 @@ REFERENCES (IEEE in-text)
     p = Params(); msg = b"firmware image v1.0 -- boot payload"; out = {}
     
     if args.command == "sca":
-        sca_results = run_sca_campaign(args.traces, args.noise)
-        print("\n" + "="*60)
-        print(" SCA CAMPAIGN SUMMARY (TVLA Welch's t-test)")
-        print("="*60)
-        print(f"{'Mode':<30} | {'Max t-value':<12} | {'Leakage? (>4.5)'}")
-        print("-" * 60)
-        for mode, data in sca_results["modes"].items():
-            status = "YES - VULNERABLE" if data["leakage_detected"] else "NO - SECURE"
-            print(f"{mode:<30} | {data['max_t_value']:<12.2f} | {status}")
+        if args.fixed_key:
+            keys = [(f"user key {i+1}", bytes.fromhex(h)) for i, h in enumerate(args.fixed_key)]
+        else:
+            keys = default_sca_keys(args.key_seed)
+        sca_results = run_sca_campaign(args.traces, args.noise, keys, args.hw_weight)
+        print_sca(sca_results)
         filepath = save_json_to_results(sca_results, "sca_results")
         print(f"\n[+] SCA Results saved to: {filepath}")
         out["sca"] = sca_results
@@ -976,7 +1060,7 @@ REFERENCES (IEEE in-text)
             
     elif args.command == "all":
         print("--- RUNNING SCA MODULE ---")
-        sca_results = run_sca_campaign(args.traces); out["sca"] = sca_results
+        sca_results = run_sca_campaign(args.traces); print_sca(sca_results); out["sca"] = sca_results
         print("\n--- RUNNING FIA MODULE ---")
         slh = SLH(p, seed=b"fuzzer-seed")
         res = run_fuzzer(slh, msg, args.trials); print_fuzz(res); out["fuzz"] = res.as_dict()
