@@ -1,56 +1,76 @@
 # CS-4379H.001-Group-1
 
-**Paper Title:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit 
-by Markku-Juhani O. Saarinen | SoC Hub Research Centre, Tampere University, Finland
+**Paper Title:** Accelerating SLH-DSA by Two Orders of Magnitude with a Single Hash Unit  
+**Author:** Markku-Juhani O. Saarinen | SoC Hub Research Centre, Tampere University, Finland
 
 ## Contributors
-Tina Carter&#9;&#9;&#9;&#9;| a-gr1f
-<br>Justin Williams&#9;&#9;| SeidaSecurity
-<br>Adiyat Abubakirov&#9;| adiyat-abubakirov
+| Name | GitHub Nickname |
+| :--- | :--- |
+| Tina Carter | a-gr1f |
+| Justin Williams | SeidaSecurity |
+| Adiyat Abubakirov | adiyat-abubakirov |
 
 ## Structure
-- `AI_AUDIT/` contains `AI_AUDIT_Fall2026.md`.
+- `AI_AUDIT/` contains `AI_AUDIT_Fall2026.md` (our team AI verification log).
 - `Code/` contains the project code.
 - `Finished/` contains folders of finished assignments.
 - `Works_Cited_Folder/` contains folders of cited papers.
 
-## 🛠️ Installation & Deployment
+## Prerequisites & Requirements
+- **Python Version:** Python 3.9 or higher.
+- **Dependencies:** None. The script uses the Python Standard Library exclusively (`argparse`, `hashlib`, `json`, `math`, `os`, `random`, `time`, `collections`, `dataclasses`, `typing`).
+- **Hardware:** None. No FPGA, oscilloscope, or specialized hardware is required.
+- **Network:** None. No internet connection or API keys are needed to run the simulations.
 
-### Prerequisites
-- Python 3.9 or higher
-- `numpy` and `scipy` libraries
-
-### Clone & Setup
-```bash
+## How to Clone, Build, and Deploy
+1. Open your terminal or command prompt.
+2. Clone the repository and navigate to the Code directory:
 git clone https://github.com/a-gr1f/CS-4379H.001-Group-1.git
-```
+cd CS-4379H.001-Group-1/Code
+3. Run the ultimate suite script:
+python3 slh_dsa_ultimate_suite.py --help
 
-### Install dependencies
-```bash
-pipx/pip install numpy scipy
-```
+## Usage & Deploy Examples
+The script is a unified command-line tool. Use the `--help` flag for the full guide.
 
+**1. Run the Side-Channel Analysis (SCA) TVLA Simulation:**
+python3 slh_dsa_ultimate_suite.py sca --traces 1000
+*Result:* Saves TVLA t-test statistics to Results/sca_results.json.
 
+**2. Run the Fault Injection Attack (FIA) Forgery Demo:**
+python3 slh_dsa_ultimate_suite.py fia demo
+*Result:* Walks through a step-by-step existential forgery in the terminal.
 
-## Functionality & Limitations (Scope of the Project)
+**3. Run the Full Statistical Fuzzing Campaign:**
+python3 slh_dsa_ultimate_suite.py fia fuzz --trials 500 --model random --rate 0.05
+*Result:* Saves fuzzing statistics to Results/fia_fuzz_results.json.
+
+**4. Run Everything and Export All Data:**
+python3 slh_dsa_ultimate_suite.py all --json final_report_data.json
+*Result:* Runs SCA and FIA modules, saving all JSON outputs to the Results/ directory.
+
+##Changes for requirements Start##
+## Functionality Scope (What Works and What Does Not)
+
 ### What Works (Final Version)
-
-- Logic fault simulation, voltage/clock glitch equivalents (i.e. Bit flip, index offset) for the SLH-DSA Standard (FIPS 205).
-- SCA TVLA Framework: Implements Welch's t-test to mathematically confirm Hamming Weight leakage of CPU based PRF execution versus SLotH's single-cycle hardware load.
-- Existential forgery: Obtain FORS leaves leaked in faulty signatures and perform existential forgery without the master key.
-- The simulator automates statistical TVLA data gathering and dumps them into timestamped JSON files located in a Results/ directory.
+- The research performed accurate simulation of voltage and clock glitches' algorithmic effects (bit flips, index shifts, etc.) on the FIPS 205 SLH-DSA.
+- SCA TVLA Framework: By applying the Welch's t-test, this study mathematically validates that the leakage of Hamming Weight during the CPU-based pseudorandom function computation is more significant than that of a single cycle hardware load in SLotH.
+- As shown by our results, once a faulted signature with some compromised FORS leaves is available, a valid forgery can be produced without recovering the master key.
+- Our fault simulator automatically and conveniently outputs the TVLA and FIA results in timestamped JSON files in the `Results/` directory.
 
 ### What Does NOT Work (Out of Scope)
+- Rather than simulating a drop in voltage in SPICE at the transistor level, this project is simulating logical faults. That is to say that the goal is to simulate corrupted data as opposed to voltage.
+- Real Hardware: The python script can be run standalone without the need for access to real hardware (such as an FPGA board, an oscilloscope, or Chip Whpper hardware in general).
+- Complete FIPS 205 Parameter Sets: The F I A fuzzer employs "toy" parameters (n=16, h=2) that show the attack semantics in a few seconds; it is not running the full 128 s / 128 f parameter sets from the standard, which in pure Python, would take probably several hours.
 
-- Transistor-Level Voltage Simulation: The simulation employs Logical Fault Simulation and does not utilize SPICE or perform voltage drop modelling on a transistor or gate level. The simulations are aimed at data corruption rather than electrical phenomena.
-- Physical Hardware Execution: All the scripts execute in Python and there is no hardware such as a physical oscilloscope or FPGA board (e.g. ChipWhisperer board) involved.
-- Full FIPS 205 Parameter Sets: In order to demonstrate attack semantics in seconds, the FIA fuzzer uses toy (n=16, h=2) parameters. Full 128s/128f standard parameter sets are not run, probably requiring several hours in pure Python.
+## Test and Demo Data
+- All data contributing to the results can be generated deterministically with the three seeds b"demo-seed", b"fuzzer-seed", seed=1 from the provided script.
+- The approach does not use additional datasets, secret keys, or special hardware.
+- For instructors who want to reproduce the exact outputs and the forged message from the in-class demonstration, they can just run the command below.
+  python3 slh_dsa_ultimate_suite.py fia demo
 
-
-## APPENDIX | AI Audit
-See file `AI_AUDIT_Fall2026.md` for our detailed AI audit; an AI assistant provided three follow-up project ideas based on our chosen paper, we then labeled and justify each (feasible/already published/technically flawed/etc).
-
+<a id="reference"></a>
 # Works Cited Section
-[1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault attack against the SPHINCS framework," in Post-Quantum Cryptography (PQCrypto 2018), ser. Lecture Notes in Computer Science, vol. 10786. Cham, Switzerland: Springer, 2018, pp. 165–184.
-[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES), vol. 2023, no. 2, pp. 80–114, 2023.
-[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," Cryptology ePrint Archive, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
+[1] L. Castelnovi, A. Martinelli, and T. Prest, "Grafting trees: A fault attack against the SPHINCS framework," in *Post-Quantum Cryptography (PQCrypto 2018)*, ser. Lecture Notes in Computer Science, vol. 10786. Cham, Switzerland: Springer, 2018, pp. 165–184. [Online]. Available: https://eprint.iacr.org/2018/102.pdf
+[2] A. Genêt, "On protecting SPHINCS+ against fault attacks," *IACR Transactions on Cryptographic Hardware and Embedded Systems (TCHES)*, vol. 2023, no. 2, pp. 80–114, 2023. [Online]. Available: https://tches.iacr.org/index.php/TCHES/article/download/10278/9726/9149
+[3] M.-J. O. Saarinen, "Accelerating SLH-DSA by two orders of magnitude with a single hash unit," *Cryptology ePrint Archive*, Paper 2024/367, 2024. [Online]. Available: https://eprint.iacr.org/2024/367
